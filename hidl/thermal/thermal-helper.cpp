@@ -18,6 +18,7 @@
 #include <set>
 #include <sstream>
 #include <thread>
+#include <unistd.h>
 #include <vector>
 
 #include <android-base/file.h>
@@ -381,6 +382,14 @@ bool ThermalHelper::initializeSensorMap(const std::map<std::string, std::string>
     for (const auto &sensor_info_pair : sensor_info_map_) {
         std::string_view sensor_name = sensor_info_pair.first;
         if (!path_map.count(sensor_name.data())) {
+            if (sensor_name == "battery" &&
+                access("/sys/class/power_supply/battery/temp", R_OK) == 0) {
+                if (!thermal_sensors_.addThermalFile(
+                            sensor_name, "/sys/class/power_supply/battery/temp")) {
+                    LOG(ERROR) << "Could not add " << sensor_name << "to sensors map";
+                }
+                continue;
+            }
             LOG(ERROR) << "Could not find " << sensor_name << " in sysfs";
             continue;
         }
@@ -506,7 +515,7 @@ bool ThermalHelper::fillCurrentTemperatures(bool filterType, TemperatureType_2_0
         }
     }
     *temperatures = ret;
-    return ret.size() > 0;
+    return true;
 }
 
 bool ThermalHelper::fillTemperatureThresholds(bool filterType, TemperatureType_2_0 type,
@@ -526,7 +535,7 @@ bool ThermalHelper::fillTemperatureThresholds(bool filterType, TemperatureType_2
         }
     }
     *thresholds = ret;
-    return ret.size() > 0;
+    return true;
 }
 
 bool ThermalHelper::fillCurrentCoolingDevices(bool filterType, CoolingType type,
@@ -545,7 +554,7 @@ bool ThermalHelper::fillCurrentCoolingDevices(bool filterType, CoolingType type,
         }
     }
     *cooling_devices = ret;
-    return ret.size() > 0;
+    return true;
 }
 
 bool ThermalHelper::fillCpuUsages(hidl_vec<CpuUsage> *cpu_usages) const {
