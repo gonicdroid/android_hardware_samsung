@@ -28,6 +28,7 @@
 #include <set>
 #include <sstream>
 #include <thread>
+#include <unistd.h>
 #include <vector>
 
 namespace aidl {
@@ -560,6 +561,14 @@ bool ThermalHelper::initializeSensorMap(
             continue;
         }
         if (!path_map.count(sensor_name.data())) {
+            if (sensor_name == "battery" &&
+                access("/sys/class/power_supply/battery/temp", R_OK) == 0) {
+                if (!thermal_sensors_.addThermalFile(
+                            sensor_name, "/sys/class/power_supply/battery/temp")) {
+                    LOG(ERROR) << "Could not add " << sensor_name << "to sensors map";
+                }
+                continue;
+            }
             LOG(ERROR) << "Could not find " << sensor_name << " in sysfs";
             return false;
         }
@@ -771,7 +780,7 @@ bool ThermalHelper::fillCurrentTemperatures(bool filterType, bool filterCallback
         }
     }
     *temperatures = ret;
-    return ret.size() > 0;
+    return true;
 }
 
 bool ThermalHelper::fillTemperatureThresholds(bool filterType, TemperatureType type,
@@ -794,7 +803,7 @@ bool ThermalHelper::fillTemperatureThresholds(bool filterType, TemperatureType t
         }
     }
     *thresholds = ret;
-    return ret.size() > 0;
+    return true;
 }
 
 bool ThermalHelper::fillCurrentCoolingDevices(bool filterType, CoolingType type,
@@ -813,7 +822,7 @@ bool ThermalHelper::fillCurrentCoolingDevices(bool filterType, CoolingType type,
         }
     }
     *cooling_devices = ret;
-    return ret.size() > 0;
+    return true;
 }
 
 bool ThermalHelper::readDataByType(std::string_view sensor_data, float *reading_value,
