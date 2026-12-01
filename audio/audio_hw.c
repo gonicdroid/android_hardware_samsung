@@ -109,7 +109,7 @@ static struct pcm_device_profile pcm_device_capture = {
     .card = SOUND_CARD,
     .id = SOUND_CAPTURE_DEVICE,
     .type = PCM_CAPTURE,
-    .devices = AUDIO_DEVICE_IN_BUILTIN_MIC|AUDIO_DEVICE_IN_WIRED_HEADSET|AUDIO_DEVICE_IN_BACK_MIC|AUDIO_DEVICE_IN_BLUETOOTH_SCO_HEADSET,
+    .devices = AUDIO_DEVICE_IN_BUILTIN_MIC|AUDIO_DEVICE_IN_WIRED_HEADSET|AUDIO_DEVICE_IN_BACK_MIC|AUDIO_DEVICE_IN_BLUETOOTH_SCO_HEADSET|AUDIO_DEVICE_IN_FM_TUNER,
 };
 
 static struct pcm_device_profile pcm_device_capture_low_latency = {
@@ -127,7 +127,7 @@ static struct pcm_device_profile pcm_device_capture_low_latency = {
     .card = SOUND_CARD,
     .id = SOUND_CAPTURE_DEVICE,
     .type = PCM_CAPTURE_LOW_LATENCY,
-    .devices = AUDIO_DEVICE_IN_BUILTIN_MIC|AUDIO_DEVICE_IN_WIRED_HEADSET|AUDIO_DEVICE_IN_BACK_MIC|AUDIO_DEVICE_IN_BLUETOOTH_SCO_HEADSET,
+    .devices = AUDIO_DEVICE_IN_BUILTIN_MIC|AUDIO_DEVICE_IN_WIRED_HEADSET|AUDIO_DEVICE_IN_BACK_MIC|AUDIO_DEVICE_IN_BLUETOOTH_SCO_HEADSET|AUDIO_DEVICE_IN_FM_TUNER,
 };
 
 static struct pcm_device_profile * const pcm_devices[] = {
@@ -385,7 +385,55 @@ static const char * const device_table[SND_DEVICE_MAX] = {
     [SND_DEVICE_IN_CAMCORDER_MIC] = "camcorder-mic",
     [SND_DEVICE_IN_VOICE_REC_HEADSET_MIC] = "voice-rec-headset-mic",
     [SND_DEVICE_IN_VOICE_REC_MIC] = "voice-rec-mic",
+    [SND_DEVICE_IN_FM_TUNER] = "fm-tuner",
 };
+
+#ifdef SOUND_PLAYBACK_FM_DEVICE
+static struct pcm_config pcm_config_fm = {
+    .channels = 2,
+    .rate = 48000,
+    .period_size = 1024,
+    .period_count = 4,
+    .format = PCM_FORMAT_S16_LE,
+};
+
+static int start_fm_rx(struct audio_device *adev)
+{
+    if (adev->pcm_fm_rx != NULL) {
+        return 0;
+    }
+
+    adev->pcm_fm_rx = pcm_open(SOUND_CARD, SOUND_PLAYBACK_FM_DEVICE, PCM_OUT, &pcm_config_fm);
+    if (adev->pcm_fm_rx == NULL || !pcm_is_ready(adev->pcm_fm_rx)) {
+        ALOGE("%s: pcm_open(FM) failed: %s", __func__,
+              adev->pcm_fm_rx ? pcm_get_error(adev->pcm_fm_rx) : "ENOMEM");
+        if (adev->pcm_fm_rx != NULL) {
+            pcm_close(adev->pcm_fm_rx);
+            adev->pcm_fm_rx = NULL;
+        }
+        return -EIO;
+    }
+
+    if (pcm_prepare(adev->pcm_fm_rx) < 0) {
+        ALOGE("%s: pcm_prepare(FM) failed: %s", __func__, pcm_get_error(adev->pcm_fm_rx));
+        pcm_close(adev->pcm_fm_rx);
+        adev->pcm_fm_rx = NULL;
+        return -EIO;
+    }
+
+    ALOGI("%s: opened FM backend PCM %d,%d", __func__, SOUND_CARD, SOUND_PLAYBACK_FM_DEVICE);
+    return 0;
+}
+
+static void stop_fm_rx(struct audio_device *adev)
+{
+    if (adev->pcm_fm_rx != NULL) {
+        pcm_close(adev->pcm_fm_rx);
+        adev->pcm_fm_rx = NULL;
+        ALOGI("%s: closed FM backend PCM", __func__);
+    }
+}
+#endif
 
 static struct mixer_card *adev_get_mixer_for_card(struct audio_device *adev, int card)
 {
@@ -682,6 +730,11 @@ static snd_device_t get_input_snd_device(struct audio_device *adev, audio_device
 
     ALOGV("%s: enter: out_device(%#x) in_device(%#x)",
           __func__, out_device, in_device);
+    if (source == AUDIO_SOURCE_FM_TUNER ||
+        (in_device & (AUDIO_DEVICE_IN_FM_TUNER & ~AUDIO_DEVICE_BIT_IN))) {
+        snd_device = SND_DEVICE_IN_FM_TUNER;
+        goto exit;
+    }
     if (mode == AUDIO_MODE_IN_CALL) {
         if (out_device == AUDIO_DEVICE_NONE) {
             ALOGE("%s: No output device set for voice call", __func__);
@@ -1994,6 +2047,11 @@ static int stop_input_stream(struct stream_in *in)
     }
 
     /* Disable the tx device */
+#ifdef SOUND_PLAYBACK_FM_DEVICE
+    if (uc_info->in_snd_device == SND_DEVICE_IN_FM_TUNER) {
+        stop_fm_rx(adev);
+    }
+#endif
     disable_snd_device(adev, uc_info, uc_info->in_snd_device);
 
     list_remove(&uc_info->adev_list_node);
@@ -2062,6 +2120,15 @@ static int start_input_stream(struct stream_in *in)
     list_add_tail(&adev->usecase_list, &uc_info->adev_list_node);
 
     select_devices(adev, in->usecase);
+
+#ifdef SOUND_PLAYBACK_FM_DEVICE
+    if (uc_info->in_snd_device == SND_DEVICE_IN_FM_TUNER) {
+        ret = start_fm_rx(adev);
+        if (ret != 0) {
+            goto error_open;
+        }
+    }
+#endif
 
     /* Config should be updated as profile can be changed between different calls
      * to this function:
