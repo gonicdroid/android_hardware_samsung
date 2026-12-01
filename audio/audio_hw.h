@@ -102,6 +102,7 @@ enum {
     SND_DEVICE_IN_CAMCORDER_MIC,
     SND_DEVICE_IN_VOICE_REC_HEADSET_MIC,
     SND_DEVICE_IN_VOICE_REC_MIC,
+    SND_DEVICE_IN_FM_TUNER,
     SND_DEVICE_IN_END,
 
     SND_DEVICE_MAX = SND_DEVICE_IN_END,
@@ -384,6 +385,7 @@ struct audio_device {
     bool                    bt_sco_active;
     struct pcm              *pcm_sco_rx;
     struct pcm              *pcm_sco_tx;
+    struct pcm              *pcm_fm_rx;
 
     struct voice_data       voice;
 
