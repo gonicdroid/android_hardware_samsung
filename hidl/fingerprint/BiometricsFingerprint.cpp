@@ -26,6 +26,7 @@
 #include <dlfcn.h>
 #include <fstream>
 #include <inttypes.h>
+#include <string>
 #include <unistd.h>
 
 #ifdef HAS_FINGERPRINT_GESTURES
@@ -274,11 +275,19 @@ Return<RequestStatus> BiometricsFingerprint::setActiveGroup(uint32_t gid,
         return RequestStatus::SYS_EINVAL;
     }
 
-    if (access(storePath.c_str(), W_OK)) {
+    std::string path = storePath;
+    if (path.rfind("/data/system/users/", 0) == 0) {
+        std::string vendorPath = "/data/vendor_de/" + std::to_string(gid) + "/fpdata";
+        if (access(vendorPath.c_str(), W_OK) == 0) {
+            path = vendorPath;
+        }
+    }
+
+    if (access(path.c_str(), W_OK)) {
         return RequestStatus::SYS_EINVAL;
     }
 
-    return ErrorFilter(ss_fingerprint_set_active_group(gid, storePath.c_str()));
+    return ErrorFilter(ss_fingerprint_set_active_group(gid, path.c_str()));
 }
 
 Return<RequestStatus> BiometricsFingerprint::authenticate(uint64_t operationId, uint32_t gid) {
