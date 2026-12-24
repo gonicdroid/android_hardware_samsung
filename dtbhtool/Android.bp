@@ -24,6 +24,7 @@ cc_binary_host {
     srcs: [
         "mkbootimg.c",
     ],
+    local_include_dirs: ["libdtbimg"],
 }
 
 cc_binary_host {
