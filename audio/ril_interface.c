@@ -63,7 +63,7 @@ static int ril_internal_wb_amr_callback(HRilClient client __unused,
         return -1;
     }
 
-    wb_amr_type = *((int *)data);
+    wb_amr_type = *((uint8_t *)data);
 
     _wb_amr_callback(_wb_amr_data, wb_amr_type);
 
@@ -210,7 +210,11 @@ int ril_set_call_audio_path(struct ril_handle *ril, enum _AudioPath path)
         return 0;
     }
 
+#ifdef RIL_CALL_AUDIO_PATH_EXTRAVOLUME
+    rc = SetCallAudioPath(ril->client, path, ORIGINAL_PATH);
+#else
     rc = SetCallAudioPath(ril->client, path);
+#endif
     if (rc != 0) {
         ALOGE("%s: SetCallAudioPath() failed, rc=%d", __func__, rc);
     }
